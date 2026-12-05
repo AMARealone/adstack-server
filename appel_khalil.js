@@ -224,6 +224,9 @@ async function routes(req, res, deps = {}) {
       noter(s, `appel créé pour ${ctx.prenom || '?'} · ${ctx.marque || '?'} · ${deck} · ${meet ? 'Meet' : 'test navigateur'}`);
       if (!meet) return repondre(res, 200, { ok: true, session: s, page: page + '&test=1', test: true }), true;
       const sortie = (process.env.KHALIL_SORTIE || 'screenshare') === 'camera' ? 'camera' : 'screenshare';
+      // leashgate-v1 : envoyer le bot dans un vrai appel de vente (payant, parle à un prospect) → vérifié avant
+      try { await require('./leashgate').verifier('sales-call', 'join_sales_call', { session: s, marque: ctx.marque || null, offre: deck }); }
+      catch (eLg) { noter(s, eLg.message); return repondre(res, eLg.decision === 'approval_required' ? 409 : 403, { error: eLg.message, decision: eLg.decision, approval_id: eLg.approvalId }), true; }
       const bot = await recall('/bot/', 'POST', {
         meeting_url: meet, bot_name: NOM_BOT,
         variant: { google_meet: 'web_4_core', zoom: 'web_4_core', microsoft_teams: 'web_4_core' },

@@ -195,7 +195,29 @@ function creds() {
   throw new Error('Aucune clé : définis GOOGLE_CREDENTIALS ou GOOGLE_APPLICATION_CREDENTIALS');
 }
 const cause = e => { const c = e && e.cause; return String(e.message || e) + (c ? ' [cause: ' + (c.code || '') + ' ' + (c.message || c) + (c.hostname ? ' host=' + c.hostname : '') + ']' : ''); };
+// leashgate-v1 (4 déc. 2026) — actions payantes hors modèle de texte (clip Veo, voix, musique, ambiance ElevenLabs) :
+// vérifiées par Leashgate UNE fois, avant le premier essai ; refus = erreur, l'appel ne part pas et n'est pas réessayé.
+const LG = require('./leashgate');
+const _ACTIONS_PAYANTES = [
+  [/aiplatform\.googleapis\.com\/.*:predictLongRunning$/, 'generate_video'],
+  [/api\.elevenlabs\.io\/v1\/(text-to-speech|speech-to-speech)\//, 'generate_voice'],
+  [/api\.elevenlabs\.io\/v1\/music$/, 'generate_music'],
+  [/api\.elevenlabs\.io\/v1\/sound-generation$/, 'generate_sound'],
+];
+async function verifierActionPayante(url, opt) {
+  if (!opt || String(opt.method || 'GET').toUpperCase() !== 'POST') return;
+  const u = String(url).split('?')[0];
+  const a = _ACTIONS_PAYANTES.find(([re]) => re.test(u)); if (!a) return;
+  let b = {}; try { if (typeof opt.body === 'string') b = JSON.parse(opt.body); } catch (_) {}
+  const p = b.parameters || {};
+  await LG.verifier('creative-video', a[1], {
+    modele: b.model_id || (u.match(/models\/([^:/]+)/) || [])[1] || null,
+    secondes: p.durationSeconds || b.duration_seconds || (b.music_length_ms ? Math.round(b.music_length_ms / 1000) : null),
+    audio: a[1] === 'generate_video' ? p.generateAudio !== false : undefined
+  });
+}
 async function rfetch(url, opt, tries = 4, msTimeout = 240000) {
+  await verifierActionPayante(url, opt);   // leashgate-v1
   let last;
   for (let i = 0; i < tries; i++) {
     const ac = new AbortController(); const minuteur = setTimeout(() => ac.abort(), msTimeout);
@@ -288,9 +310,12 @@ async function vjsonBrut(host, pathStr, body) {
   let last;
   for (let i = 0; i < 4; i++) {            // réessai automatique sur 429 / 5xx
     const token = await getToken();
-    const r = await rfetch(`https://${host}${pathStr}`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 3, 900000);
+    // leashgate-v1 : l'appel Gemini passe par Leashgate (agent creative-video pour l'écriture/les contrôles, video-images pour les images)
+    const cible = LG.vertex(host, pathStr, /models\/[^:]*(image|nano-banana)/i.test(pathStr) ? 'video-images' : 'creative-video');
+    const r = await rfetch(cible.url, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...cible.headers }, body: JSON.stringify(body) }, 3, 900000);
     const j = await r.json().catch(() => ({}));
     if (r.ok && !j.error) { coutGemini(pathStr, j); return j; }
+    const errLg = LG.erreurPasserelle(r.status, j); if (errLg) { console.log('[leashgate] ' + errLg.message); throw errLg; }   // budget / quarantaine : pas de réessai
     last = new Error(JSON.stringify(j.error || j).slice(0, 1500));
     last.statut = r.status;
     if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 4000 * (i + 1))); continue; }

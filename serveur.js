@@ -19,6 +19,29 @@ const _coutALS = new AsyncLocalStorage();
 // finance-v2 : contexte de la requête en cours (la commande que Factory est en train de produire) → chaque dépense est rangée sur sa commande
 const _ctxALS = new AsyncLocalStorage();
 const _ctxCommande = () => { try { const s = _ctxALS.getStore(); return (s && s.commande) || null; } catch (_) { return null; } };
+// leashgate-v1 — chaque appel de modèle passe par Leashgate sous le nom de l'agent qui le fait (budget et historique par agent).
+// Le nom vient d'abord de la route en cours (/copywriter, /analyste-synthese…), sinon du type d'appel.
+const LG = require('./leashgate');
+const _AGENTS_LG = [
+  [/copywriter|ad-?copy/, 'copywriter'],
+  [/analyste|hypothese|balayage|trends|grounding|marche|lot\//, 'analyst'],
+  [/khalil|appel-vente|sales/, 'sales-call'],
+  [/video/, 'creative-video'],
+  [/rectif|revision/, 'revisions'],
+  [/candidats|name-ct|tag-ct|_ct_|-ct-|galerie/, 'ct-gallery'],
+  [/creative|image|persona|background|assemblage|aspect|photo|apparence/, 'creative-image'],
+  [/demo|stratege|mindmap/, 'demo'],
+  [/fetch-product|fetch_product|document|capture|fiche|produit/, 'product-intake'],
+  [/crm|adstats|message|relance|email/, 'crm'],
+];
+function agentLeashgate(typeAppel) {
+  let route = ''; try { const s = _ctxALS.getStore(); route = (s && s.route) || ''; } catch (_) {}
+  for (const texte of [route, String(typeAppel || '')]) {
+    const t = texte.toLowerCase(); if (!t) continue;
+    for (const [re, nom] of _AGENTS_LG) if (re.test(t)) return nom;
+  }
+  return 'factory';
+}
 const COUT_MAX_HYPOTHESE = parseFloat(process.env.COUT_MAX_HYPOTHESE || '2');
 const TARIFS = {
   pro_in:  parseFloat(process.env.TARIF_PRO_IN  || '2'),
@@ -452,12 +475,14 @@ function vertexRequestGlobal(token, model, body, timeoutMs = 120000, typeAppel =
   return new Promise((resolve, reject) => {
     const bodyStr = JSON.stringify(_nettoyerImages(body));
     const path = `/v1/projects/${PROJECT_ID}/locations/global/publishers/google/models/${model}:generateContent`;
+    const cible = LG.vertex('aiplatform.googleapis.com', path, agentLeashgate(typeAppel));   // leashgate-v1
     const req = https.request({
-      hostname: 'aiplatform.googleapis.com', path, method: 'POST',
+      hostname: cible.hostname, path: cible.path, method: 'POST',
       headers: {
         'Authorization': `Bearer ${token}`,
         'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(bodyStr)
+        'Content-Length': Buffer.byteLength(bodyStr),
+        ...cible.headers
       },
       timeout: timeoutMs
     }, res => {
@@ -471,6 +496,8 @@ function vertexRequestGlobal(token, model, body, timeoutMs = 120000, typeAppel =
           // ne voyait JAMAIS passer ces erreurs (il n'attrape que les pannes réseau).
           // On rejette explicitement ici pour que le réessai puisse enfin les traiter.
           if (parsed?.error || res.statusCode >= 400) {
+            const errLg = LG.erreurPasserelle(res.statusCode, parsed);   // leashgate-v1 : budget / quarantaine → pas de réessai
+            if (errLg) { console.log('   ⛔ ' + errLg.message); reject(errLg); return; }
             const err = new Error(parsed?.error?.message || `Erreur Vertex AI (HTTP ${res.statusCode})`);
             err.statusCode = res.statusCode;
             err.isRateLimit = res.statusCode === 429 || /resource exhausted|quota/i.test(parsed?.error?.message || '');
@@ -507,6 +534,7 @@ async function vertexRequestGlobalAvecReessai(token, model, body, timeoutMs = 12
       return await vertexRequestGlobal(token, model, body, timeoutMs, typeAppel);
     } catch(e) {
       derniereErreur = e;
+      if (e.leashgate) throw e;   // leashgate-v1 : refus Leashgate = jamais de réessai
       if (tentative < 4) {
         const attente = e.isRateLimit ? 8000 * Math.pow(2, tentative - 1) : 3000;
         console.log(`⚠️  Échec tentative ${tentative}/4 (${e.message})${e.isRateLimit ? ` — limite de débit détectée, attente ${attente/1000}s...` : ' — nouvel essai...'}`);
@@ -592,12 +620,14 @@ function vertexRequestRegional(token, model, body, timeoutMs = 90000, typeAppel 
   return new Promise((resolve, reject) => {
     const bodyStr = JSON.stringify(_nettoyerImages(body));
     const path = `/v1/projects/${PROJECT_ID}/locations/${LOCATION}/publishers/google/models/${model}:generateContent`;
+    const cible = LG.vertex(`${LOCATION}-aiplatform.googleapis.com`, path, agentLeashgate(typeAppel));   // leashgate-v1
     const req = https.request({
-      hostname: `${LOCATION}-aiplatform.googleapis.com`, path, method: 'POST',
+      hostname: cible.hostname, path: cible.path, method: 'POST',
       headers: {
         'Authorization': `Bearer ${token}`,
         'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(bodyStr)
+        'Content-Length': Buffer.byteLength(bodyStr),
+        ...cible.headers
       },
       timeout: timeoutMs
     }, res => {
@@ -611,6 +641,8 @@ function vertexRequestRegional(token, model, body, timeoutMs = 90000, typeAppel 
           // APRÈS coup sans jamais pouvoir réessayer. On rejette ici pour permettre un vrai
           // réessai automatique (voir vertexRequestAvecReessai).
           if (parsed?.error || res.statusCode >= 400) {
+            const errLg = LG.erreurPasserelle(res.statusCode, parsed);   // leashgate-v1 : budget / quarantaine → pas de réessai
+            if (errLg) { console.log('   ⛔ ' + errLg.message); reject(errLg); return; }
             const err = new Error(parsed?.error?.message || `Erreur Vertex AI (HTTP ${res.statusCode})`);
             err.statusCode = res.statusCode;
             err.isRateLimit = res.statusCode === 429 || /resource exhausted|quota/i.test(parsed?.error?.message || '');
@@ -654,7 +686,7 @@ function chaineModeles(modele) {
   if (!repli && generationModele(m) >= 3) repli = [/pro/i.test(m) ? 'gemini-2.5-pro' : 'gemini-2.5-flash'];
   return [m, ...(repli || [])];
 }
-const _modeleIndispo = e => e && (e.statusCode === 404 || e.statusCode === 403 || /not found|NOT_FOUND|does not exist|PERMISSION_DENIED|permission|unknown model|invalid model/i.test(String(e.message || '')));
+const _modeleIndispo = e => e && !e.leashgate && (e.statusCode === 404 || e.statusCode === 403 || /not found|NOT_FOUND|does not exist|PERMISSION_DENIED|permission|unknown model|invalid model/i.test(String(e.message || '')));
 function corpsPourModele(body, modele) {
   const tc = body && body.generationConfig && body.generationConfig.thinkingConfig;
   if (tc && generationModele(modele) >= 3 && tc.thinkingBudget === 0 && /pro/i.test(modele)) {
@@ -684,7 +716,7 @@ async function vertexRequest(token, model, body, timeoutMs = 90000, typeAppel = 
         return data;
       } catch (e) {
         derniereErreur = e;
-        if (e.isRateLimit || !e.statusCode) throw e;            // 429, réseau, délai : le réessai général s'en charge
+        if (e.leashgate || e.isRateLimit || !e.statusCode) throw e;   // 429, réseau, délai : le réessai général s'en charge ; leashgate-v1 : un refus Leashgate ne fait pas changer de modèle
         if (_modeleIndispo(e)) {
           _MODELES_INDISPO.set(cand, String(e.message).slice(0, 140));
           console.log('[modeles] ' + cand + ' indisponible sur ce projet (' + String(e.message).slice(0, 120) + ')' + (dernier ? '' : ' → modèle suivant.'));
@@ -748,6 +780,7 @@ async function vertexRequestAvecReessai(token, model, body, timeoutMs = 90000, t
       return await vertexRequest(token, model, body, timeoutMs, typeAppel);
     } catch(e) {
       derniereErreur = e;
+      if (e.leashgate) throw e;   // leashgate-v1 : refus Leashgate = jamais de réessai
       if (tentative < 4) {
         const attente = e.isRateLimit ? 8000 * Math.pow(2, tentative - 1) : 3000;
         console.log(`⚠️  Échec tentative ${tentative}/4 (${e.message})${e.isRateLimit ? ` — limite de débit détectée, attente ${attente/1000}s...` : ' — nouvel essai...'}`);
@@ -1080,6 +1113,8 @@ async function sendSequenceEmail(email, key, ctx, userId) {
   if (!RESEND_KEY) return false;
   const tpl = await renderSequenceEmail(key, ctx);
   if (!tpl) return false;
+  // leashgate-v1 : email de séquence (envoi en masse) → vérifié avant de partir ; refusé = pas envoyé
+  try { await LG.verifier('crm', 'send_bulk_email', { sequence: 'relances', email_key: key, user_id: userId || null }); } catch (_) { return false; }
   try {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -2819,7 +2854,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, ngrok-skip-browser-warning, Authorization, X-Api-Key, X-Commande');
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
   // finance-v2 : Factory indique la commande qu'il produit → toutes les dépenses de cette requête sont rangées dessus
-  try { const _xc = String(req.headers['x-commande'] || ''); _ctxALS.enterWith({ commande: /^[A-Za-z0-9_-]{4,80}$/.test(_xc) ? _xc : null }); } catch (_) {}
+  try { const _xc = String(req.headers['x-commande'] || ''); _ctxALS.enterWith({ commande: /^[A-Za-z0-9_-]{4,80}$/.test(_xc) ? _xc : null, route: String(req.url || '').split('?')[0] }); } catch (_) {}
   if (req.method === 'GET' && req.url === '/finance/capacites') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ commande: true, version: 'finance-v2' })); return; }
 
   // GET / → redirect vers le site web systeme.io
@@ -3853,6 +3888,8 @@ ${pageText}`;
     const id = req.url.split('/')[3];
     try {
       if (!id) throw new Error('id manquant');
+      try { await LG.verifier('crm', 'delete_demo', { demo_id: id }); }   // leashgate-v1
+      catch (eLg) { res.writeHead(eLg.decision === 'approval_required' ? 409 : 403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: eLg.message, decision: eLg.decision, approval_id: eLg.approvalId })); return; }
       await fetch(`${SUPABASE_URL_INT}/rest/v1/demos?id=eq.${id}`, {
         method: 'DELETE',
         headers: { 'apikey': SUPABASE_SERVICE_KEY, 'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`, 'Prefer': 'return=minimal' }
@@ -6548,6 +6585,7 @@ if (req.method === 'GET' && req.url.startsWith('/cron/email-sequence')) {
         lienDesinscription: (uid) => `https://adstack-server.onrender.com/emails/lettres-stop?u=${encodeURIComponent(uid)}&s=${signerDesinscription(uid)}`,
         envoyer: async ({ to, objet, html, texte, cle, userId }) => {
           const RESEND_KEY = process.env.RESEND_API_KEY; if (!RESEND_KEY) return false;
+          try { await LG.verifier('crm', 'send_bulk_email', { sequence: 'cycle_client', email_key: cle, user_id: userId || null }); } catch (_) { return false; }   // leashgate-v1
           const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': ('cc-' + userId + '-' + cle).slice(0, 256) },
             body: JSON.stringify({ from: "L'équipe AdStack <bonjour@adstackofficial.com>", to: [to], reply_to: 'contact@adstackofficial.com', subject: objet, html: injecterUtmDansHtml(html, cle), text: texte,
               tags: [{ name: 'email_key', value: cle.replace(/[^A-Za-z0-9_-]/g, '_') }, { name: 'user_id', value: userId }] }) });
@@ -7186,6 +7224,9 @@ if (req.method === 'POST' && req.url.match(/^\/commandes\/[^/]+\/delete$/)) {
   req.on('end', async () => {
     let source = null;
     try { source = JSON.parse(body || '{}').source || null; } catch(e) {}
+    // leashgate-v1 : suppression d'une commande → vérifiée avant de partir
+    try { await LG.verifier('factory', 'delete_order', { order_id: id, source: source || 'factory' }); }
+    catch (eLg) { res.writeHead(eLg.decision === 'approval_required' ? 409 : 403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: eLg.message, decision: eLg.decision, approval_id: eLg.approvalId })); return; }
     try {
       // Lire le ticket AVANT suppression — pour notifier le client et connaître son produit.
       const briefs = await loadBriefs(id);

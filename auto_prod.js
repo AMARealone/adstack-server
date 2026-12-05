@@ -41,6 +41,8 @@ async function majAuto(id, deps, fn) {
 }
 async function lancerOuvrier(b, deps) {
   if (!SECRET()) throw new Error('AUTO_PROD_SECRET absente sur Render')
+  // leashgate-v1 : une production automatique coûte de l'argent → vérifiée avant de lancer l'ouvrier (refus = erreur, rien n'est lancé)
+  await require('./leashgate').verifier('auto-prod', 'start_auto_production', { commande_id: b.id, produit: nomDe(b) })
   const projet = process.env.VIDEO_PROJECT || (deps.SA && deps.SA.project_id) || ''
   const region = process.env.VIDEO_REGION || 'us-central1', job = process.env.FACTORY_JOB || 'factory-auto'
   const jeton = crypto.randomBytes(18).toString('hex')

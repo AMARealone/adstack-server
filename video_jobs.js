@@ -11,6 +11,12 @@ const JOB = () => process.env.VIDEO_JOB || 'video-adstack'
 const PUB = () => (process.env.R2_PUBLIC_BASE || 'https://images.adstackofficial.com').replace(/\/$/, '')
 const lire = (req, max = 400000) => new Promise((ok, ko) => { let b = ''; req.setEncoding('utf8'); req.on('data', (d) => { b += d; if (b.length > max) { req.destroy(); ko(new Error('corps trop gros')) } }); req.on('end', () => ok(b)); req.on('error', ko) })
 const rep = (res, code, o) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)) }
+// leashgate-v1 : vrai = l'action est refusée (la réponse est déjà envoyée à Factory), faux = elle peut partir
+const LG = require('./leashgate')
+async function refusLeashgate(res, action, params) {
+  try { await LG.verifier('creative-video', action, params); return false }
+  catch (e) { rep(res, e.decision === 'approval_required' ? 409 : 403, { error: e.message, decision: e.decision, approval_id: e.approvalId }); return true }
+}
 const recents = new Map()            // anti double-clic : même vidéo relancée en moins de 10 minutes
 const verifs = new Map()             // dernier contrôle de l'exécution Cloud Run (au plus toutes les 30 s)
 const coutsTestNotes = new Set()     // test-video-v1 : coût d'un test noté une seule fois
@@ -200,6 +206,8 @@ async function handle(req, res, deps) {
       noterUsage({ ct, commande: cmd, slot, t: Date.now() })   // ct-rotation-v1
       const cle = cmd + '|' + slot, deja = recents.get(cle)
       if (deja && Date.now() - deja.t < 600000 && !b.forcer) return rep(res, 200, { execution: deja.execution, deja_lance: true }), true
+      // leashgate-v1 : une production vidéo coûte de l'argent → vérifiée AVANT d'arrêter l'ancienne machine et d'en lancer une nouvelle
+      if (await refusLeashgate(res, 'generate_video', { commande_id: cmd, slot, ct_id: ct, modele: b.modele || null, test: !!b.test, refaire: !!b.forcer })) return true
       // une-seule-machine-v1 (20 nov. 2026) : « Refaire » remplace la vidéo en cours. Avant de lancer, toute machine encore en marche pour la même
       // commande et la même vidéo est arrêtée (sinon deux machines écrivent le même avancement, Factory saute de 16 % à 1 %, et on paie deux fois).
       try {
@@ -278,6 +286,7 @@ async function handle(req, res, deps) {
       if (b.nom) env.push({ name: 'NOM', value: String(b.nom).slice(0, 120) })
       if (seule) env.push({ name: 'LECTURE_MOTEUR_SEULE', value: '1' })
       if (/^https:\/\/[a-z0-9.-]+\.supabase\.co\/storage\/v1\/object\/public\/[^\s"']{4,300}$/.test(String(b.meta_url || ''))) env.push({ name: 'META_URL', value: String(b.meta_url) })
+      if (await refusLeashgate(res, 'analyse_ct_video', { ct_id: ct, lecture_seule: seule })) return true   // leashgate-v1
       const r = await api(deps, 'POST', base(deps) + ':run', { overrides: { containerOverrides: [{ env }], taskCount: 1 } })
       if (!r.ok) return rep(res, 502, { error: 'Cloud Run a refusé le lancement : ' + ((r.d.error && r.d.error.message) || r.status), http: r.status }), true
       const nom = (((r.d.metadata || {}).name) || '').split('/').pop() || ''
@@ -333,6 +342,7 @@ async function handle(req, res, deps) {
       // budget-client-v1 : la correction rejoue la vidéo avec LE MÊME budget qu'à sa production (sinon le moteur ferait d'autres choix et repaierait tout)
       if (Number(m.budget_usd) > 0) env.push({ name: 'BUDGET_USD', value: String(m.budget_usd) }, { name: 'BUDGET_ERREURS', value: String(Number(m.budget_erreurs) || 1.5) }, { name: 'CAISSE_RESERVE_A', value: '0.8' })
       const max = parseFloat(b.max_usd); if (max >= 1 && max <= 15) env.push({ name: 'CORRECTION_MAX_USD', value: String(max) })
+      if (await refusLeashgate(res, 'correct_video', { commande_id: cmd, slot, plans: plans.map((x) => x.bloc), max_usd: max >= 1 && max <= 15 ? max : null })) return true   // leashgate-v1
       const r = await api(deps, 'POST', base(deps) + ':run', { overrides: { containerOverrides: [{ env }], taskCount: 1 } })
       if (!r.ok) return rep(res, 502, { error: 'Cloud Run a refusé le lancement : ' + ((r.d.error && r.d.error.message) || r.status), http: r.status }), true
       const nom = (((r.d.metadata || {}).name) || '').split('/').pop() || ''
