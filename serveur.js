@@ -3767,6 +3767,13 @@ ${pageText}`;
   // service, qui contourne RLS entièrement. À repasser en direct anon une fois le bug
   // Supabase résolu, si on veut revenir à l'architecture d'origine.
   // ── Script PC « ads J+3 » : lecture des leads et écriture du relevé (clé service : RLS contournée) ──
+  // prospecteur-ia-v1 : l'IA du prospecteur (même requête que l'API Claude, servie par Gemini avec les identifiants Google du serveur) — voir prospecteur_ia.js
+  if (req.method === 'POST' && req.url === '/prospector/ia') {
+    const _pia = require('./prospecteur_ia');
+    if (!(await _pia.jetonOk(req, { url: SUPABASE_URL_INT, cle: SUPABASE_SERVICE_KEY })) && !(await crmAdminOk(req))) { res.writeHead(401, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'unauthorized' })); return; }
+    _pia.traiter(req, res, { getToken, vertexRequest, modele: MODELES.utilitaire });
+    return;
+  }
   if (req.method === 'GET' && req.url === '/prospector/leads-ads') {
     if (!(await crmAdminOk(req))) { res.writeHead(401, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'unauthorized' })); return; }
     try {
