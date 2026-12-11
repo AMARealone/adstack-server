@@ -225,20 +225,20 @@ const OFFERS = {
     tagline: 'Automatiser la production de vos créatives, tout en améliorant vos performances publicitaires.',
     imagesPerWeek: 6, batchesPerWeek: 1, lotsPerMonth: 4, creativesPerMonth: 24, videosPerMonth: 8, imagesPerMonth: 16, produits: 4, membres: '2',
     // prixImg = prix moyen par créative (vidéos + images), arrondi — grille du 19 nov. 2026
-    monthly: { price: 250000, prixImg: 10417, delivery: '48h', checkout: 'https://shop.adstackofficial.com/prd_ljowq8/checkout' },
+    monthly: { price: 150000, prixImg: 6250, delivery: '48h', checkout: 'https://shop.adstackofficial.com/prd_ljowq8/checkout' },
   },
   pro: {
     id: 'pro', name: 'GROWTH', best: true,
     tagline: 'Accélérer la production créative et la croissance de votre marque, sans la prise de tête de gérer une équipe.',
     imagesPerWeek: 12, batchesPerWeek: 2, lotsPerMonth: 8, creativesPerMonth: 48, videosPerMonth: 16, imagesPerMonth: 32, produits: 8, membres: '5',
-    monthly: { price: 480000, prixImg: 10000, delivery: '24h', checkout: 'https://shop.adstackofficial.com/prd_34w031/checkout' },
+    monthly: { price: 280000, prixImg: 5833, delivery: '24h', checkout: 'https://shop.adstackofficial.com/prd_34w031/checkout' },
   },
   scale: {
     id: 'scale', name: 'SCALE',
     tagline: 'Exploiter plusieurs marchés avec des langues et cultures différentes, sans exploser vos coûts ni augmenter la complexité.',
     imagesPerWeek: 24, batchesPerWeek: 4, lotsPerMonth: 16, creativesPerMonth: 96, videosPerMonth: 32, imagesPerMonth: 64, produits: 16, membres: '+10',
     prioritaire: true,
-    monthly: { price: 920000, prixImg: 9583, delivery: '24h', checkout: 'https://shop.adstackofficial.com/prd_9fi79y/checkout' },
+    monthly: { price: 560000, prixImg: 5833, delivery: '24h', checkout: 'https://shop.adstackofficial.com/prd_9fi79y/checkout' },
   },
 };
 
@@ -1022,17 +1022,17 @@ async function teamNotifyDelivery(ownerId, produit) {
 // Valeurs écrites en dur exprès : d'anciennes variables d'environnement Render (ONESHOT_PRODUCT_ID, ONESHOT_PRIX_FCFA) pointent peut-être
 // encore sur l'ancien produit à 50 000 FCFA ; elles ne doivent plus décider des crédits d'un paiement.
 const ONESHOT_PRODUCT_ID = 'prd_yslvdsuz';
-const ONESHOT_PRIX_FCFA = 75000;
+const ONESHOT_PRIX_FCFA = 50000;   // grille du 11 déc. 2026 (75 000 avant)
 const ONESHOT_ANCIEN_ID = 'prd_y6lv33mv';   // ancien ONE SHOT à 50 000 FCFA, gardé pour les achats déjà faits
 const PLAN_MAP = {
-  // Grille du 19 nov. 2026 : ONE SHOT 75 000 (achat unique, 6 créatives) · PERF+ 250 000 · GROWTH 480 000 · SCALE 920 000 FCFA/mois.
+  // Grille du 11 déc. 2026 : ONE SHOT 50 000 (achat unique, 6 créatives) · PERF+ 150 000 · GROWTH 280 000 · SCALE 560 000 FCFA/mois.
   [ONESHOT_PRODUCT_ID]: { plan: 'oneshot', cycle: 'monthly', type: 'pack', total_credits: 6, duree_jours: 60, price_fcfa: ONESHOT_PRIX_FCFA, prix_img: Math.round(ONESHOT_PRIX_FCFA / 6) },
   [ONESHOT_ANCIEN_ID]: { plan: 'oneshot', cycle: 'monthly', type: 'pack', total_credits: 6, duree_jours: 60, price_fcfa: 50000, prix_img: 8333 },
-  'prd_ljowq8':   { plan: 'starter', cycle: 'monthly',   credits_per_week: 6,  price_fcfa: 250000, prix_img: 10417 },
+  'prd_ljowq8':   { plan: 'starter', cycle: 'monthly',   credits_per_week: 6,  price_fcfa: 150000, prix_img: 6250 },
   'prd_wdya3v9h': { plan: 'starter', cycle: 'quarterly', credits_per_week: 6,  price_fcfa: 120000, prix_img: 5000 },
-  'prd_34w031':   { plan: 'pro',     cycle: 'monthly',   credits_per_week: 12, price_fcfa: 480000, prix_img: 10000 },
+  'prd_34w031':   { plan: 'pro',     cycle: 'monthly',   credits_per_week: 12, price_fcfa: 280000, prix_img: 5833 },
   'prd_lnp4ax0b': { plan: 'pro',     cycle: 'quarterly', credits_per_week: 12, price_fcfa: 205000, prix_img: 4271 },
-  'prd_9fi79y':   { plan: 'scale',   cycle: 'monthly',   credits_per_week: 24, price_fcfa: 920000, prix_img: 9583 },
+  'prd_9fi79y':   { plan: 'scale',   cycle: 'monthly',   credits_per_week: 24, price_fcfa: 560000, prix_img: 5833 },
   'prd_dn4fb72l': { plan: 'scale',   cycle: 'quarterly', credits_per_week: 24, price_fcfa: 345000, prix_img: 3594 },
 };
 
