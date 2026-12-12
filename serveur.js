@@ -6919,6 +6919,13 @@ Langue : ${language === 'fr' ? 'français uniquement' : 'English only'}`
         tools: [{ googleSearch: {} }],
       };
 
+      // ava-claude-v1 : Claude d'abord quand la clé est là, Gemini en secours.
+      let reply = null;
+      if (process.env.ANTHROPIC_API_KEY) {
+        try { reply = await require('./ava_claude').repondre({ system: SYSTEM, contents, cle: process.env.ANTHROPIC_API_KEY }); }
+        catch (e) { console.error('[Ava] Claude indisponible, secours Gemini :', e.message); }
+      }
+      if (!reply) {
       const CHAT_MODEL = MODELES.chat;
       let token;
       try { token = await getToken(); }
@@ -6929,7 +6936,8 @@ Langue : ${language === 'fr' ? 'français uniquement' : 'English only'}`
       if (!geminiData?.candidates?.[0]) {
         console.error('[Ava] Gemini error:', JSON.stringify(geminiData).slice(0,300));
       }
-      const reply = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || "Désolée, je n'ai pas pu répondre. Réessayez dans un instant.";
+      reply = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || "Désolée, je n'ai pas pu répondre. Réessayez dans un instant.";
+      }
 
       // Save to Supabase if service key available
       if (SUPABASE_SERVICE_KEY && session_id) {
@@ -6983,7 +6991,7 @@ if (req.method === 'GET' && req.url.startsWith('/chat/history/')) {
 }
 
 // POST /chat-vente — chatbot de la page de vente (prospects, pas encore clients).
-// Même moteur qu'Ava (Gemini via Vertex AI, jamais Claude), même table de persistance
+// Même moteur qu'Ava (Claude si ANTHROPIC_API_KEY, sinon Gemini via Vertex AI), même table de persistance
 // chat_messages (déjà lue par le CRM), mais prompt système différent : pas de logique
 // d'abonnement/crédits puisqu'il n'y a pas encore de compte, à la place une présentation
 // d'AdBoard et des offres — toutes deux sourcées sur OFFERS, jamais un prix recopié à la main.
@@ -7154,6 +7162,13 @@ Langue : ${language === 'fr' ? 'français uniquement' : 'English only'}`;
         tools: [{ googleSearch: {} }],
       };
 
+      // ava-claude-v1 : Claude d'abord quand la clé est là, Gemini en secours.
+      let reply = null;
+      if (process.env.ANTHROPIC_API_KEY) {
+        try { reply = await require('./ava_claude').repondre({ system: SYSTEM, contents, cle: process.env.ANTHROPIC_API_KEY }); }
+        catch (e) { console.error('[Ava-vente] Claude indisponible, secours Gemini :', e.message); }
+      }
+      if (!reply) {
       const CHAT_MODEL = MODELES.chat;
       let token;
       try { token = await getToken(); }
@@ -7163,7 +7178,8 @@ Langue : ${language === 'fr' ? 'français uniquement' : 'English only'}`;
       if (!geminiData?.candidates?.[0]) {
         console.error('[Ava-vente] Gemini error:', JSON.stringify(geminiData).slice(0,300));
       }
-      const reply = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || "Désolée, je n'ai pas pu répondre. Réessayez dans un instant.";
+      reply = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || "Désolée, je n'ai pas pu répondre. Réessayez dans un instant.";
+      }
 
       // Même persistance qu'Ava (AdBoard) — le CRM lit déjà chat_messages par session_id,
       // aucune modification CRM nécessaire. session_id préfixé "vente_" pour distinguer
