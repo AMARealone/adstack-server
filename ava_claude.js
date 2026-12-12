@@ -27,7 +27,7 @@ async function repondre({ system, contents, cle, maxTokens = 900, timeoutMs = 25
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': cle, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: MODELE, max_tokens: maxTokens, temperature: 0.4, system, messages }),
+      body: JSON.stringify({ model: MODELE, max_tokens: maxTokens, system, messages }), // pas de temperature : refusée par les modèles récents
       signal: ctrl.signal,
     });
     const data = await r.json().catch(() => ({}));
