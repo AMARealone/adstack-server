@@ -6670,7 +6670,7 @@ if (req.method === 'POST' && req.url === '/chat') {
       const userName = user?.name?.split(' ')[0] || '';
       const planLabel = subscription?.plan ? `${subscription.plan.charAt(0).toUpperCase()+subscription.plan.slice(1)}` : 'aucun';
       const prodList = products.map(p => `- ${p.nom} (${p.pays}, ${p.pricing})`).join('\n') || 'Aucun produit créé';
-      const creditsInfo = subscription?.active ? `${credits.available||0} créatives disponibles cette semaine` : 'pas encore abonné';
+      const creditsInfo = subscription?.active ? `${credits.available||0} créatives disponibles ce mois-ci` : 'pas encore abonné';
 
       const msgCount = history.length;
       const hasSubscription = subscription?.active;
@@ -12005,7 +12005,8 @@ async function pushDeliverablesToProduct(productId, ticketId, deliverables, alre
         // avait été oublié lors du premier correctif, d'où le texte technique complet encore
         // visible dans la légende de chaque créative de la Galerie.
         const angleBrutCreative = (deliverables.angles && deliverables.angles[c.angleIdx]) || `Angle ${((c.angleIdx || 0) + 1)}`;
-        const angleCreative = angleBrutCreative.split('*')[0].trim() || `Angle ${((c.angleIdx || 0) + 1)}`;
+        // Le nom seul : on coupe aussi la note « 19. Porte vers le noyau : … » et les crochets de l'analyste.
+        const angleCreative = String(angleBrutCreative).split(/\s*\*|\s\d{1,2}\.\s+(?=Porte|Lecture|Chemin|Noyau)|\s+\[|\s+(?=Porte vers le noyau)/)[0].replace(/[\s:;,.·—–-]+$/, '').trim() || `Angle ${((c.angleIdx || 0) + 1)}`;
         newCreatives.push({
           id: idCandidat, productId,
           angle: angleCreative, cible: cibleCeLot,
