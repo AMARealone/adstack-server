@@ -1108,7 +1108,12 @@ function injecterUtmDansHtml(html, emailKey) {
   );
 }
 
+// emails-auto-off (26 déc. 2026) : e-mails automatiques coupés (séquence de relance + programme client).
+// Pour les réactiver : ajouter la variable EMAILS_AUTO=1 sur Render.
+const EMAILS_AUTO = process.env.EMAILS_AUTO === '1';
+
 async function sendSequenceEmail(email, key, ctx, userId) {
+  if (!EMAILS_AUTO) return false;
   const RESEND_KEY = process.env.RESEND_API_KEY;
   if (!RESEND_KEY) return false;
   const tpl = await renderSequenceEmail(key, ctx);
@@ -6570,7 +6575,8 @@ if (req.method === 'GET' && req.url.startsWith('/cron/email-sequence')) {
     }
 
     // ── cycle-client-v1 : le programme email des CLIENTS (accueil, lettres, 50/75/100 %, bilan, dernier jour, retour) ──
-    try {
+    if (!EMAILS_AUTO) console.log('[Cycle client] e-mails automatiques coupés');
+    else try {
       const CC = require('./cycle_client');
       const H = { apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}` };
       const lire = async (chemin) => { const r = await fetch(`${SUPABASE_URL_INT}/rest/v1/${chemin}`, { headers: H }); const j = await r.json(); return Array.isArray(j) ? j : []; };
